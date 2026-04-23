@@ -63,7 +63,7 @@ python train_model.py
 
 **Expected accuracy: ~90–95%** on validation set
 
-> ⏱ Training takes ~20–40 min on GPU (much longer on CPU).
+> Training takes ~20–40 min on GPU (much longer on CPU).
 > Recommended: Use Google Colab (free GPU) or Kaggle Notebooks.
 
 ### Run on Google Colab (Recommended)
@@ -108,8 +108,8 @@ curl -X POST http://localhost:5000/predict \
   "disease_info": {
     "name_en": "Lumpy Skin Disease (LSD)",
     "name_hi": "लम्पी स्किन डिजीज (LSD)",
-    "treatment_en": ["Isolate animal immediately...", ...],
-    "treatment_hi": ["पशु को तुरंत अलग करें...", ...]
+    "treatment_en": ["Isolate animal immediately...", "..."],
+    "treatment_hi": ["पशु को तुरंत अलग करें...", "..."]
   },
   "low_confidence_warning": false
 }
@@ -139,7 +139,7 @@ const API_URL = 'http://192.168.1.100:5000/predict';
 Replace `192.168.1.100` with **your computer's local IP address**.
 
 **Find your IP:**
-- Windows: Run `ipconfig` → look for IPv4 Address
+- Windows: Run `ipconfig` -> look for IPv4 Address
 - Mac/Linux: Run `ifconfig` or `ip addr`
 
 Your phone and computer must be on the **same WiFi network**.
@@ -189,7 +189,7 @@ If accuracy is below 90%:
 
 To deploy the API so it works from anywhere (not just local WiFi):
 
-1. **Render.com** (free): Upload code → deploy → get public URL
+1. **Render.com** (free): Upload code -> deploy -> get public URL
 2. **Railway.app** (free tier): Same
 3. **AWS/GCP/Azure**: For production scale
 
@@ -200,7 +200,7 @@ Update `API_URL` in `App.js` to the public URL.
 ## Helplines (India)
 
 - **Pashu Helpline**: 1962
-- **ICAR-NIHSAD**: +91-755-2505401 (Bhopal — MP Pashu Chikitsa)
+- **ICAR-NIHSAD**: +91-755-2505401 (Bhopal -> MP Pashu Chikitsa)
 - **State Veterinary Department**: Contact your district office
 
 ---

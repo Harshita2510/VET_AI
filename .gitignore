@@ -1,0 +1,10 @@
+.DS_Store
+.expo/
+__pycache__/
+node_modules/
+venv/
+vetai-env/
+data/
+data.zip
+cattle_disease_model.h5
+*.pyc

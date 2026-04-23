@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "PashuSwasthya",
+    "slug": "pashu-swasthya",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#2E7D32"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#2E7D32"
+      },
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE"
+      ],
+      "package": "com.yourname.pashuswasthya"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Required to take photos of cattle for disease detection.",
+        "NSPhotoLibraryUsageDescription": "Required to select cattle photos from your gallery."
+      }
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow PashuSwasthya to access your photos for cattle disease detection.",
+          "cameraPermission": "Allow PashuSwasthya to use your camera to take photos of cattle."
+        }
+      ]
+    ]
+  }
+}

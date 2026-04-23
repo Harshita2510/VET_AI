@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "PashuSwasthya",
+    "name": "VETAI",
     "slug": "pashu-swasthya",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -22,16 +22,16 @@
     "ios": {
       "supportsTablet": false,
       "infoPlist": {
-        "NSCameraUsageDescription": "Required to take photos of cattle for disease detection.",
-        "NSPhotoLibraryUsageDescription": "Required to select cattle photos from your gallery."
+        "NSCameraUsageDescription": "Required to take photos of  for disease detection.",
+        "NSPhotoLibraryUsageDescription": "Required to select photos from your gallery."
       }
     },
     "plugins": [
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow PashuSwasthya to access your photos for cattle disease detection.",
-          "cameraPermission": "Allow PashuSwasthya to use your camera to take photos of cattle."
+          "photosPermission": "Allow VETAI to access your photos for  disease detection.",
+          "cameraPermission": "Allow VETAI to use your camera to take photos."
         }
       ]
     ]

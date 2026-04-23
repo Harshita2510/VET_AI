@@ -21,14 +21,14 @@ const { width } = Dimensions.get('window');
 
 // ─── CONFIG ──────────────────────────────────────────────────────────────────
 // Change this to your server IP when running on a real device
-const API_URL = 'http://192.168.0.105:5000/predict';  // <-- UPDATE THIS
+const API_URL = 'http://192.168.1.43:8080/predict';  // <-- UPDATE THIS
 const REQUEST_TIMEOUT_MS = 15000;
 
 // ─── TRANSLATIONS ─────────────────────────────────────────────────────────────
 const LANG = {
   en: {
-    appName: 'PashuSwasthya',
-    tagline: 'AI Cattle Disease Detection',
+    appName: 'VETAI',
+    tagline: 'VETAI',
     uploadBtn: 'Upload Photo',
     cameraBtn: 'Take Photo',
     analyzeBtn: 'Analyze Now',
@@ -47,8 +47,8 @@ const LANG = {
     error: 'Error analyzing image. Check your connection.',
   },
   hi: {
-    appName: 'पशु स्वास्थ्य',
-    tagline: 'AI पशु रोग पहचान',
+    appName: 'VETAI',
+    tagline: 'VETAI',
     uploadBtn: 'फोटो अपलोड करें',
     cameraBtn: 'फोटो लें',
     analyzeBtn: 'जांच करें',
@@ -185,7 +185,7 @@ function ResultCard({ result, lang }) {
       {/* Contact Vet */}
       <TouchableOpacity
         style={[styles.vetBtn, { backgroundColor: info.color }]}
-        onPress={() => Alert.alert(t.contactVet, '1962 (Pashu Helpline India)\n+91-11-25841378')}
+        onPress={() => Alert.alert(t.contactVet, '1962 (Pashu Helpline India)')}
       >
         <Text style={styles.vetBtnText}>{t.contactVet}</Text>
       </TouchableOpacity>

@@ -161,6 +161,18 @@ def preprocess_image(img_bytes):
     arr = np.array(img, dtype=np.float32) / 255.0
     return np.expand_dims(arr, axis=0)
 
+
+def get_uploaded_images():
+    files = request.files.getlist("images")
+    if files:
+        return [file for file in files if file and file.filename]
+
+    single_file = request.files.get("image")
+    if single_file:
+        return [single_file]
+
+    return []
+
 # ─── ROUTES ───────────────────────────────────────────────────────────────────
 @app.route("/", methods=["GET"])
 def index():
@@ -188,28 +200,31 @@ def health():
 
 @app.route("/predict", methods=["POST"])
 def predict():
-    if "image" not in request.files:
-        return jsonify({"error": "No image file provided"}), 400
+    files = get_uploaded_images()
+    if not files:
+        return jsonify({"error": "No image files provided"}), 400
 
-    file = request.files["image"]
-    img_bytes = file.read()
+    prediction_batches = []
 
-    try:
-        img_tensor = preprocess_image(img_bytes)
-    except Exception as e:
-        return jsonify({"error": f"Invalid image: {str(e)}"}), 400
+    for file in files:
+        img_bytes = file.read()
 
-    preds = model.predict(img_tensor)[0]
-    class_idx = int(np.argmax(preds))
-    confidence = float(np.max(preds))
+        try:
+            img_tensor = preprocess_image(img_bytes)
+        except Exception as e:
+            return jsonify({"error": f"Invalid image: {str(e)}"}), 400
+
+        prediction_batches.append(model.predict(img_tensor, verbose=0)[0])
+
+    aggregated_preds = np.mean(np.stack(prediction_batches, axis=0), axis=0)
+    class_idx = int(np.argmax(aggregated_preds))
+    confidence = float(np.max(aggregated_preds))
     class_name = idx_to_class[class_idx]
-
     info = DISEASE_INFO.get(class_name, {})
 
-    # All class probabilities
     all_probs = {
-        idx_to_class[i]: round(float(preds[i]) * 100, 2)
-        for i in range(len(preds))
+        idx_to_class[i]: round(float(aggregated_preds[i]) * 100, 2)
+        for i in range(len(aggregated_preds))
     }
 
     response = {
@@ -217,7 +232,8 @@ def predict():
         "confidence": round(confidence * 100, 2),
         "all_probabilities": all_probs,
         "disease_info": info,
-        "low_confidence_warning": confidence < 0.65
+        "low_confidence_warning": confidence < 0.65,
+        "image_count": len(files),
     }
 
     return jsonify(response)

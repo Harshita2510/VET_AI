@@ -49,9 +49,9 @@ python train_model.py
 ```
 
 **What it does:**
-- Uses EfficientNetB3 pretrained on ImageNet (transfer learning)
+- Uses mobilenetV3 pretrained on ImageNet (transfer learning)
 - Phase 1: Trains only the classification head (10 epochs)
-- Phase 2: Fine-tunes the top 20% of EfficientNetB3 layers (20 epochs)
+- Phase 2: Fine-tunes the top 20% of mobileNetV3 layers (20 epochs)
 - Handles class imbalance with computed class weights
 - Saves best model automatically based on val_accuracy
 

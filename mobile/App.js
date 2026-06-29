@@ -5,24 +5,47 @@
  * Supports Hindi and English.
  */
 
-import React, { useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
   Image,
   ScrollView,
   ActivityIndicator,
   StatusBar,
   Alert,
   SafeAreaView,
+  TextInput,
+  Platform,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 
 // ─── CONFIG ──────────────────────────────────────────────────────────────────
-const API_URL = 'http://192.168.119.213:8080/predict'; // <-- UPDATE THIS
+const LOCAL_API_URL = Platform.OS === 'web' ? 'http://localhost:8080' : 'http://10.154.216.241:8080';
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || LOCAL_API_URL;
+const API_URL = `${API_BASE_URL.replace(/\/$/, '')}/predict`;
+const FOLLOW_UP_URL = API_URL.replace(/\/predict$/, '/follow-up');
 const REQUEST_TIMEOUT_MS = 15000;
+
+async function appendImageToFormData(formData, uri, index) {
+  const fileName = `photo-${index + 1}.jpg`;
+
+  if (Platform.OS === 'web') {
+    const imageResponse = await fetch(uri);
+    const blob = await imageResponse.blob();
+    formData.append('images', blob, fileName);
+    return;
+  }
+
+  formData.append('images', {
+    uri,
+    name: fileName,
+    type: 'image/jpeg',
+  });
+}
 
 // ─── TRANSLATIONS ─────────────────────────────────────────────────────────────
 const LANG = {
@@ -50,6 +73,14 @@ const LANG = {
     permissionTitle: 'Permission required',
     permissionMessage: 'Camera or gallery permission is needed.',
     analysisSummary: 'Photos analyzed',
+    askTitle: 'Ask a follow-up question',
+    askPlaceholder: 'Ask about symptoms, care, isolation, or what to do next...',
+    askButton: 'Ask AI',
+    asking: 'Getting follow-up answer...',
+    followUpError: 'Could not get the follow-up answer.',
+    emptyQuestion: 'Please enter a question first.',
+    youLabel: 'You',
+    aiLabel: 'AI assistant',
     timeout:
       'Request timed out. Make sure your phone and backend are on the same Wi-Fi and the API is running on port 8080.',
   },
@@ -77,6 +108,14 @@ const LANG = {
     permissionTitle: 'अनुमति आवश्यक',
     permissionMessage: 'कैमरा या गैलरी की अनुमति जरूरी है।',
     analysisSummary: 'विश्लेषित फोटो',
+    askTitle: 'फॉलो-अप सवाल पूछें',
+    askPlaceholder: 'लक्षण, देखभाल, अलग रखने या आगे क्या करें यह पूछें...',
+    askButton: 'AI से पूछें',
+    asking: 'फॉलो-अप उत्तर लिया जा रहा है...',
+    followUpError: 'फॉलो-अप उत्तर नहीं मिल सका।',
+    emptyQuestion: 'पहले अपना सवाल लिखें।',
+    youLabel: 'आप',
+    aiLabel: 'AI सहायक',
     timeout:
       'अनुरोध समय सीमा से बाहर हो गया। सुनिश्चित करें कि आपका फोन और बैकएंड एक ही Wi-Fi पर हैं और API पोर्ट 8080 पर चल रही है।',
   },
@@ -232,12 +271,77 @@ function ResultCard({ result, lang }) {
   );
 }
 
+function FollowUpCard({
+  lang,
+  question,
+  onChangeQuestion,
+  onSubmit,
+  history,
+  loading,
+}) {
+  const t = LANG[lang];
+
+  return (
+    <View style={styles.followUpCard}>
+      <Text style={styles.followUpTitle}>💬 {t.askTitle}</Text>
+      <TextInput
+        value={question}
+        onChangeText={onChangeQuestion}
+        placeholder={t.askPlaceholder}
+        placeholderTextColor="#7A8F62"
+        style={styles.followUpInput}
+        multiline
+        textAlignVertical="top"
+      />
+      <TouchableOpacity
+        style={[styles.askBtn, loading && styles.askBtnDisabled]}
+        onPress={onSubmit}
+        disabled={loading}
+      >
+        <Text style={styles.askBtnText}>{loading ? t.asking : t.askButton}</Text>
+      </TouchableOpacity>
+
+      {history.map((item, index) => (
+        <View
+          key={`${item.role}-${index}`}
+          style={[
+            styles.chatBubble,
+            item.role === 'user' ? styles.userBubble : styles.aiBubble,
+          ]}
+        >
+          <Text style={styles.chatRole}>
+            {item.role === 'user' ? t.youLabel : t.aiLabel}
+          </Text>
+          <Text style={styles.chatText}>{item.content}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export default function App() {
+  const scrollViewRef = useRef(null);
   const [lang, setLang] = useState('hi');
   const [images, setImages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
+  const [analysisError, setAnalysisError] = useState('');
+  const [followUpQuestion, setFollowUpQuestion] = useState('');
+  const [followUpLoading, setFollowUpLoading] = useState(false);
+  const [followUpHistory, setFollowUpHistory] = useState([]);
   const t = LANG[lang];
+
+  useEffect(() => {
+    if (!result) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      scrollViewRef.current?.scrollToEnd({ animated: true });
+    }, 100);
+
+    return () => clearTimeout(timer);
+  }, [result]);
 
   const appendImages = useCallback((newUris) => {
     if (!newUris.length) {
@@ -256,6 +360,9 @@ export default function App() {
       return next;
     });
     setResult(null);
+    setAnalysisError('');
+    setFollowUpQuestion('');
+    setFollowUpHistory([]);
   }, []);
 
   const pickImage = useCallback(
@@ -297,19 +404,16 @@ export default function App() {
 
     setLoading(true);
     setResult(null);
+    setAnalysisError('');
 
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
       const formData = new FormData();
 
-      images.forEach((uri, index) => {
-        formData.append('images', {
-          uri,
-          name: `photo-${index + 1}.jpg`,
-          type: 'image/jpeg',
-        });
-      });
+      await Promise.all(
+        images.map((uri, index) => appendImageToFormData(formData, uri, index)),
+      );
 
       let response;
 
@@ -338,8 +442,11 @@ export default function App() {
 
       const data = await response.json();
       setResult(data);
+      setFollowUpQuestion('');
+      setFollowUpHistory([]);
     } catch (err) {
       const message = err.name === 'AbortError' ? t.timeout : err.message;
+      setAnalysisError(message);
       Alert.alert('Error', `${t.error}\n\n${message}`);
       console.error(err);
     } finally {
@@ -347,12 +454,81 @@ export default function App() {
     }
   }, [images, t.error, t.timeout]);
 
+  const askFollowUp = useCallback(async () => {
+    const question = followUpQuestion.trim();
+
+    if (!question) {
+      Alert.alert('Error', t.emptyQuestion);
+      return;
+    }
+
+    if (!result) {
+      return;
+    }
+
+    setFollowUpHistory((current) => [...current, { role: 'user', content: question }]);
+    setFollowUpQuestion('');
+    setFollowUpLoading(true);
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+      let response;
+
+      try {
+        response = await fetch(FOLLOW_UP_URL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            question,
+            analysis: result,
+            history: followUpHistory,
+            lang,
+          }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+
+      if (!response.ok) {
+        let message = t.followUpError;
+
+        try {
+          const errorData = await response.json();
+          message = errorData.error || message;
+        } catch {
+          // Keep the default message if the server did not return JSON.
+        }
+
+        throw new Error(message);
+      }
+
+      const data = await response.json();
+      setFollowUpHistory((current) => [
+        ...current,
+        { role: 'assistant', content: data.answer },
+      ]);
+    } catch (err) {
+      setFollowUpHistory((current) => current.slice(0, -1));
+      const message = err.name === 'AbortError' ? t.timeout : err.message;
+      Alert.alert('Error', `${t.followUpError}\n\n${message}`);
+      console.error(err);
+    } finally {
+      setFollowUpLoading(false);
+    }
+  }, [followUpHistory, followUpQuestion, lang, result, t.emptyQuestion, t.followUpError, t.timeout]);
+
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar backgroundColor="#1B5E20" barStyle="light-content" />
       <Header lang={lang} onToggle={() => setLang((current) => (current === 'en' ? 'hi' : 'en'))} />
 
       <ScrollView
+        ref={scrollViewRef}
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -365,9 +541,21 @@ export default function App() {
         />
 
         {images.length > 0 && !loading && !result && (
-          <TouchableOpacity style={styles.analyzeBtn} onPress={analyze}>
+          <Pressable
+            style={({ pressed }) => [
+              styles.analyzeBtn,
+              pressed && styles.analyzeBtnPressed,
+            ]}
+            onPress={analyze}
+          >
             <Text style={styles.analyzeBtnText}>🔍 {t.analyzeBtn}</Text>
-          </TouchableOpacity>
+          </Pressable>
+        )}
+
+        {!!analysisError && !loading && !result && (
+          <View style={styles.inlineError}>
+            <Text style={styles.inlineErrorText}>{analysisError}</Text>
+          </View>
         )}
 
         {loading && (
@@ -381,11 +569,22 @@ export default function App() {
           <>
             <Text style={styles.resultTitle}>📋 {t.result}</Text>
             <ResultCard result={result} lang={lang} />
+            <FollowUpCard
+              lang={lang}
+              question={followUpQuestion}
+              onChangeQuestion={setFollowUpQuestion}
+              onSubmit={askFollowUp}
+              history={followUpHistory}
+              loading={followUpLoading}
+            />
             <TouchableOpacity
               style={[styles.btn, styles.tryAgainBtn]}
               onPress={() => {
                 setImages([]);
                 setResult(null);
+                setAnalysisError('');
+                setFollowUpQuestion('');
+                setFollowUpHistory([]);
               }}
             >
               <Text style={styles.tryAgainText}>🔄 {t.tryAgain}</Text>
@@ -532,7 +731,25 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
   },
+  analyzeBtnPressed: {
+    opacity: 0.82,
+    transform: [{ scale: 0.99 }],
+  },
   analyzeBtnText: { color: '#fff', fontWeight: '800', fontSize: 16 },
+  inlineError: {
+    backgroundColor: '#FFEBEE',
+    borderColor: '#EF9A9A',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 16,
+  },
+  inlineErrorText: {
+    color: '#B71C1C',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
+  },
   tryAgainBtn: {
     backgroundColor: '#ECEFF1',
     borderRadius: 12,
@@ -562,6 +779,72 @@ const styles = StyleSheet.create({
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.1,
+  },
+  followUpCard: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 16,
+    marginTop: 14,
+    marginBottom: 8,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+  },
+  followUpTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#1B5E20',
+    marginBottom: 10,
+  },
+  followUpInput: {
+    minHeight: 96,
+    borderWidth: 1,
+    borderColor: '#C5E1A5',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    color: '#1A1A1A',
+    backgroundColor: '#F9FBE7',
+    marginBottom: 12,
+  },
+  askBtn: {
+    backgroundColor: '#33691E',
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  askBtnDisabled: {
+    opacity: 0.7,
+  },
+  askBtnText: {
+    color: '#fff',
+    fontWeight: '800',
+    fontSize: 14,
+  },
+  chatBubble: {
+    borderRadius: 14,
+    padding: 12,
+    marginTop: 10,
+  },
+  userBubble: {
+    backgroundColor: '#E8F5E9',
+  },
+  aiBubble: {
+    backgroundColor: '#FFF8E1',
+  },
+  chatRole: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#607D3B',
+    marginBottom: 4,
+    textTransform: 'uppercase',
+  },
+  chatText: {
+    color: '#2F3A22',
+    fontSize: 13,
+    lineHeight: 20,
   },
   resultHeader: {
     flexDirection: 'row',

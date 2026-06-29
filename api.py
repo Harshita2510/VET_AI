@@ -18,19 +18,44 @@ Endpoint:
 import os
 import json
 import io
+import urllib.error
+import urllib.request
 import numpy as np
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from PIL import Image
 import tensorflow as tf
 
-app = Flask(__name__)
+
+def load_dotenv(dotenv_path=".env"):
+    if not os.path.exists(dotenv_path):
+        return
+
+    with open(dotenv_path, "r", encoding="utf-8") as dotenv_file:
+        for raw_line in dotenv_file:
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = value.strip().strip('"').strip("'")
+
+            if key and key not in os.environ:
+                os.environ[key] = value
+
+
+load_dotenv()
+
+app = Flask(__name__) 
 CORS(app)
 
 # ─── CONFIG ───────────────────────────────────────────────────────────────────
 MODEL_PATH     = "cattle_disease_model.h5"
 CLASS_IDX_PATH = "class_indices.json"
 IMG_SIZE       = (224, 224)
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+GEMINI_MODEL   = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
 
 # ─── DISEASE INFO (English + Hindi) ───────────────────────────────────────────
 DISEASE_INFO = {
@@ -173,6 +198,95 @@ def get_uploaded_images():
 
     return []
 
+
+def build_follow_up_messages(question, analysis, history, lang):
+    language_name = "Hindi" if lang == "hi" else "English"
+    system_prompt = (
+        "You are a helpful veterinary assistant for cattle disease screening. "
+        "Use the provided model analysis as context for follow-up questions. "
+        "Be practical, concise, and farmer-friendly. "
+        "Do not claim the model is certain when confidence is low. "
+        "Do not prescribe regulated medicine dosages. "
+        "Encourage consulting a licensed veterinarian for urgent or severe symptoms. "
+        f"Reply in {language_name}."
+    )
+
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {
+            "role": "user",
+            "content": (
+                "Here is the cattle screening analysis in JSON:\n"
+                f"{json.dumps(analysis, ensure_ascii=False)}"
+            ),
+        },
+    ]
+
+    for item in history[-8:]:
+        role = item.get("role")
+        content = (item.get("content") or "").strip()
+        if role in {"user", "assistant"} and content:
+            messages.append({"role": role, "content": content})
+
+    messages.append({"role": "user", "content": question})
+    return messages
+
+
+def call_gemini_follow_up(messages):
+    if not GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY is not configured.")
+
+    prompt = "\n\n".join(
+        f"{message['role'].upper()}: {message['content']}" for message in messages
+    )
+    payload = {
+        "contents": [
+            {
+                "parts": [
+                    {
+                        "text": prompt,
+                    }
+                ]
+            }
+        ]
+    }
+
+    request_obj = urllib.request.Request(
+        (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
+        ),
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(request_obj, timeout=45) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        details = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Gemini API error: {details}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Gemini API connection failed: {exc.reason}") from exc
+
+    candidates = data.get("candidates") or []
+    parts = (
+        candidates[0].get("content", {}).get("parts", [])
+        if candidates
+        else []
+    )
+    answer = "".join(part.get("text", "") for part in parts).strip()
+    if not answer:
+        raise RuntimeError("Gemini API returned an empty response.")
+
+    return {"answer": answer, "provider": "gemini", "model": GEMINI_MODEL}
+
+
+def get_follow_up_answer(question, analysis, history, lang):
+    messages = build_follow_up_messages(question, analysis, history, lang)
+    return call_gemini_follow_up(messages)
+
 # ─── ROUTES ───────────────────────────────────────────────────────────────────
 @app.route("/", methods=["GET"])
 def index():
@@ -183,6 +297,7 @@ def index():
             "endpoints": {
                 "health": "/health",
                 "predict": "/predict",
+                "follow_up": "/follow-up",
             },
         }
     )
@@ -237,6 +352,30 @@ def predict():
     }
 
     return jsonify(response)
+
+
+@app.route("/follow-up", methods=["POST"])
+def follow_up():
+    payload = request.get_json(silent=True) or {}
+    question = (payload.get("question") or "").strip()
+    analysis = payload.get("analysis")
+    history = payload.get("history") or []
+    lang = payload.get("lang") or "en"
+
+    if not question:
+        return jsonify({"error": "Question is required"}), 400
+
+    if not isinstance(analysis, dict):
+        return jsonify({"error": "Analysis context is required"}), 400
+
+    try:
+        llm_result = get_follow_up_answer(question, analysis, history, lang)
+    except RuntimeError as exc:
+        return jsonify({"error": str(exc)}), 500
+    except Exception as exc:
+        return jsonify({"error": f"Unexpected follow-up error: {str(exc)}"}), 500
+
+    return jsonify(llm_result)
 
 
 if __name__ == "__main__":

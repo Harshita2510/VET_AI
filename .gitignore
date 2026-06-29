@@ -6,5 +6,7 @@ venv/
 vetai-env/
 data/
 data.zip
-cattle_disease_model.h5
+*.h5
+!cattle_disease_model.h5
 *.pyc
+.env
